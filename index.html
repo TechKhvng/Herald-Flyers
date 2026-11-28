@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Asikafo Flyer Generator</title>
+<meta name="theme-color" content="#0B3C8C">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+<img src="assets/logo-mark.svg" alt="" width="44" height="44">
+<div><h1>Asikafo Flyers</h1><p>Sunday service flyer in a minute</p></div>
+</header>
+<main>
+<section class="panel" aria-labelledby="h-details">
+<h2 id="h-details">This Sunday</h2>
+<label for="f-date">Service date</label>
+<input id="f-date" type="date" autocomplete="off">
+<label for="f-title">Sermon title</label>
+<input id="f-title" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" placeholder="e.g. The Power of Prayer">
+<label for="f-speaker">Speaker</label>
+<input id="f-speaker" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Elder Kwame Mensah">
+<label for="f-scripture">Scripture</label>
+<input id="f-scripture" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="e.g. Jeremiah 33:10">
+</section>
+<section class="panel" aria-labelledby="h-preview">
+<h2 id="h-preview">Preview</h2>
+<div class="stage"><canvas id="flyer" role="img" aria-label="Live preview of the flyer"></canvas></div>
+<ul id="notes" class="notes" aria-live="polite"></ul>
+</section>
+<div class="actions">
+<button id="btn-download" class="big" type="button" aria-label="Download the flyer as a JPG">Download JPG</button>
+<p id="msg" role="status"></p>
+</div>
+</main>
+<footer>Version 1.0.0</footer>
+<script src="app.js"></script>
+</body>
+</html>
