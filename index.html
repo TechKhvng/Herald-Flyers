@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Herald Flyers</title>
+<meta name="theme-color" content="#2B2A6B">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-maskable-512.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+<img src="assets/logo-mark.svg" alt="" width="44" height="44">
+<div><h1>Herald Flyers</h1><p>Church flyers in a minute</p></div>
+</header>
+<nav class="tabs" id="tabs" aria-label="Sections">
+<button id="tab-flyer" type="button" aria-current="page">Flyer</button>
+<button id="tab-templates" type="button">Templates</button>
+<button id="tab-churches" type="button">Churches</button>
+</nav>
+<main>
+<div id="view-flyer" class="view">
+<section class="panel" aria-labelledby="h-details">
+<h2 id="h-details">This Sunday</h2>
+<label for="f-date">Service date</label>
+<input id="f-date" type="date" autocomplete="off">
+<label for="f-title">Sermon title</label>
+<input id="f-title" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" placeholder="e.g. The Power of Prayer">
+<label for="f-speaker">Speaker</label>
+<input id="f-speaker" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Elder Kwame Mensah">
+<label for="f-scripture">Scripture</label>
+<input id="f-scripture" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="e.g. Jeremiah 33:10">
+</section>
+<section class="panel" aria-labelledby="h-look">
+<h2 id="h-look">Look</h2>
+<label for="f-church">Church</label>
+<select id="f-church"></select>
+<label for="f-template">Template</label>
+<select id="f-template"></select>
+<label id="l-shape">Shape</label>
+<div class="seg" role="group" aria-labelledby="l-shape">
+<button id="o-p" type="button" aria-pressed="true">Portrait</button>
+<button id="o-s" type="button" aria-pressed="false">Square</button>
+<button id="o-l" type="button" aria-pressed="false">Landscape</button>
+</div>
+</section>
+<section class="panel" aria-labelledby="h-preview">
+<h2 id="h-preview">Preview</h2>
+<div class="stage"><canvas id="flyer" role="img" aria-label="Live preview of the flyer"></canvas></div>
+<ul id="notes" class="notes" aria-live="polite"></ul>
+</section>
+<div class="actions">
+<button id="btn-download" class="big" type="button">Download JPG</button>
+<p id="msg" role="status"></p>
+</div>
+</div>
+
+<div id="view-templates" class="view" hidden>
+<section class="panel" aria-labelledby="h-tpl">
+<h2 id="h-tpl">Templates</h2>
+<p class="hint">Make a new look every month. Old templates stay saved, so any past flyer can be made again.</p>
+<ul id="tpl-list" class="tpls"></ul>
+<button id="tpl-new" class="btn pri" type="button">New template</button>
+</section>
+</div>
+
+<div id="view-maker" class="view" hidden>
+<section class="panel pin" aria-labelledby="h-mkp">
+<h2 id="h-mkp">Preview</h2>
+<div class="seg" role="group" aria-label="Preview shape">
+<button id="mo-p" type="button" aria-pressed="true">Portrait</button>
+<button id="mo-s" type="button" aria-pressed="false">Square</button>
+<button id="mo-l" type="button" aria-pressed="false">Landscape</button>
+</div>
+<div class="stage mk"><canvas id="mk-canvas" role="img" aria-label="Template preview"></canvas></div>
+</section>
+<section class="panel" aria-labelledby="mk-step">
+<h2 id="mk-step"></h2>
+<div id="mk-body"></div>
+<div id="mk-advice" class="advice" aria-live="polite"></div>
+<div class="nav2">
+<button id="mk-back" class="btn" type="button">Back</button>
+<button id="mk-next" class="btn pri" type="button">Next</button>
+<button id="mk-save" class="btn pri" type="button" hidden>Save template</button>
+</div>
+<div class="nav2">
+<button id="mk-shuffle" class="btn" type="button">Shuffle ideas</button>
+<button id="mk-cancel" class="btn" type="button">Cancel</button>
+</div>
+<p id="mk-msg" role="status"></p>
+</section>
+</div>
+
+<div id="view-churches" class="view" hidden>
+<section class="panel" aria-labelledby="h-chs">
+<h2 id="h-chs">Churches</h2>
+<p class="hint">Add each church you make flyers for. Its name, logo, service time, venue and contact lines go on every flyer.</p>
+<ul id="ch-list" class="tpls"></ul>
+<button id="ch-new" class="btn pri" type="button">Add a church</button>
+</section>
+</div>
+
+<div id="view-church" class="view" hidden>
+<section class="panel" aria-labelledby="h-ch">
+<h2 id="h-ch">Church details</h2>
+<p id="ch-intro" class="hint" hidden>Welcome to Herald Flyers. Add your church once and every flyer will use these details. You can change them later in Churches.</p>
+<label for="ch-name">Church name</label>
+<input id="ch-name" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. The Apostolic Church-Ghana">
+<label for="ch-line2">District or assembly <small>(optional)</small></label>
+<input id="ch-line2" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Cape Coast District · Asikafo Assembly">
+<label for="ch-slogan">Slogan <small>(optional)</small></label>
+<input id="ch-slogan" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" placeholder="e.g. Belting the globe with the Gospel">
+<label for="ch-time">Service time</label>
+<input id="ch-time" type="text" autocomplete="off" enterkeyhint="next" placeholder="e.g. 8:30 AM – 11:30 AM">
+<label for="ch-venue">Venue</label>
+<input id="ch-venue" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="e.g. Asikafo Assembly Auditorium">
+</section>
+<section class="panel" aria-labelledby="h-logo">
+<h2 id="h-logo">Logo</h2>
+<div class="logo-row">
+<div class="logo-box"><img id="ch-logo-img" alt="Church logo" hidden><span id="ch-logo-none">No logo</span></div>
+<button id="ch-logo-clear" class="btn" type="button" hidden>Remove logo</button>
+</div>
+<label for="ch-file">Choose a logo <small>(a PNG with a transparent background works best)</small></label>
+<input id="ch-file" type="file" accept="image/*">
+<label class="chk" for="ch-white"><input id="ch-white" type="checkbox"> Remove a white background</label>
+<label class="chk" for="ch-badge"><input id="ch-badge" type="checkbox"> Put the logo on a white circle</label>
+</section>
+<section class="panel" aria-labelledby="h-contact">
+<h2 id="h-contact">Contact lines</h2>
+<p class="hint">These go in the footer of the flyer. Leave out any you do not have.</p>
+<label for="ch-fb">Facebook page <small>(optional)</small></label>
+<input id="ch-fb" type="text" autocomplete="off" enterkeyhint="next" placeholder="Page name as it appears on Facebook">
+<label for="ch-phone">Phone <small>(optional)</small></label>
+<input id="ch-phone" type="tel" autocomplete="off" enterkeyhint="next" placeholder="e.g. +233595818675">
+<label for="ch-email">Email <small>(optional)</small></label>
+<input id="ch-email" type="email" autocomplete="off" autocapitalize="none" enterkeyhint="next" placeholder="e.g. church@example.com">
+<label for="ch-web">Website <small>(optional)</small></label>
+<input id="ch-web" type="text" autocomplete="off" autocapitalize="none" enterkeyhint="done" placeholder="e.g. www.example.org">
+</section>
+<section class="panel" aria-labelledby="h-colors">
+<h2 id="h-colors">Church colours</h2>
+<p class="hint">Three colours, shown as bars at the top and bottom of the flyer.</p>
+<div class="colors">
+<input id="ch-c0" type="color" aria-label="First church colour">
+<input id="ch-c1" type="color" aria-label="Second church colour">
+<input id="ch-c2" type="color" aria-label="Third church colour">
+</div>
+</section>
+<section class="panel">
+<div class="nav2">
+<button id="ch-save" class="btn pri" type="button">Save church</button>
+<button id="ch-cancel" class="btn" type="button">Cancel</button>
+</div>
+<button id="ch-asikafo" class="btn wide" type="button" hidden>Use the Asikafo example instead</button>
+<p id="ch-msg" role="status"></p>
+</section>
+</div>
+</main>
+<footer><p>Developed by Selasi Yaw Gbodzi</p><p id="ver">Version 1.2.0</p></footer>
+<script src="app.js"></script>
+</body>
+</html>
