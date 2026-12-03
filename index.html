@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#2B2A6B">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-maskable-512.png">
+<link rel="apple-touch-icon" href="icon-512.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -30,6 +30,20 @@
 <section class="panel" aria-labelledby="h-details">
 <h2 id="h-details">Details</h2>
 <div id="fields" class="fields"></div>
+</section>
+<section class="panel" aria-labelledby="h-people">
+<h2 id="h-people">Photos</h2>
+<label for="f-count">People on the flyer</label>
+<select id="f-count">
+<option value="0">No photos</option>
+<option value="1">1 person</option>
+<option value="2">2 people</option>
+<option value="3">3 people</option>
+<option value="4">4 people</option>
+</select>
+<p id="ph-note" class="hint tight" hidden></p>
+<div id="people"></div>
+<p class="hint tight">Photos are not saved. They stay on this phone and are cleared when you close the app.</p>
 </section>
 <section class="panel" aria-labelledby="h-look">
 <h2 id="h-look">Look</h2>
@@ -154,7 +168,11 @@
 </section>
 </div>
 </main>
-<footer><p>Developed by Selasi Yaw Gbodzi</p><p id="ver">Version 1.4.0</p></footer>
+<footer><p>Developed by Selasi Yaw Gbodzi</p><p id="ver">Version 1.5.0</p></footer>
+<datalist id="pp-labels">
+<option value="Speaker"></option><option value="Guest speaker"></option><option value="Guest minister"></option><option value="Special guest"></option>
+<option value="Host"></option><option value="Preacher"></option><option value="Minister"></option><option value="Pastor"></option>
+</datalist>
 <script src="flyer.js"></script>
 <script src="app.js"></script>
 </body>

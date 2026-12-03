@@ -40,12 +40,20 @@
     return { size: min, fits: false };
   }
   function wrap(c, text, maxW) {
-    var words = text.replace(/\s+/g, ' ').split(' '), lines = [], line = '', i, test;
+    var words = text.replace(/\s+/g, ' ').split(' '), lines = [], line = '', i, test, prev, moved;
     for (i = 0; i < words.length; i++) {
       test = line ? line + ' ' + words[i] : words[i];
       if (line && c.measureText(test).width > maxW) { lines.push(line); line = words[i]; } else { line = test; }
     }
     if (line) { lines.push(line); }
+    /* Do not leave a short word such as "PM" alone on the last line */
+    if (lines.length > 1 && lines[lines.length - 1].length <= 4 && lines[lines.length - 1].indexOf(' ') < 0) {
+      prev = lines[lines.length - 2].split(' ');
+      if (prev.length > 2) {
+        moved = prev.pop() + ' ' + lines[lines.length - 1];
+        if (c.measureText(moved).width <= maxW) { lines[lines.length - 2] = prev.join(' '); lines[lines.length - 1] = moved; }
+      }
+    }
     return lines;
   }
   function fitLines(c, text, w, maxW, max, min, maxLines) {
@@ -374,7 +382,7 @@
   /* Every block has gap (space above it at normal size), measure(f, w) and draw(x, y, w, f, align).
      f is a size factor the flow adjusts so everything fits. */
   function textBlock(X, o) {
-    var b = { gap: o.gap || 0 };
+    var b = { gap: o.gap || 0, floor: o.floor || 0 };
     function prep(f, w) {
       var c = X.c, s = o.size * f, tx = o.caps ? o.text.toUpperCase() : o.text;
       c.font = font(o.weight || 400, s, o.it, o.fam);
@@ -409,7 +417,7 @@
   function titleBlock(X, o) {
     var b = { gap: o.gap || 0 };
     function prep(f, w) {
-      var c = X.c, tx = o.text.toUpperCase(), top = o.base * f, s = top, min = top * 0.4, padX = o.patch ? o.base * 0.14 * f : 0, aw = w - 2 * padX, lines = [], i, ok = false, mx, words = tx.replace(/\s+/g, ' ').split(' ');
+      var c = X.c, tx = o.text.toUpperCase(), top = o.base * f, s = top, min = Math.min(top * 0.4, o.base * 0.16), padX = o.patch ? o.base * 0.14 * f : 0, aw = w - 2 * padX, lines = [], i, ok = false, mx, words = tx.replace(/\s+/g, ' ').split(' ');
       if (o.stack && words.length > 1) {
         for (s = top; s >= top * 0.55; s -= top * 0.03) {
           c.font = font(400, s, false, F_TITLE);
@@ -463,7 +471,7 @@
 
   /* A coloured pill or bar with text. paper: true makes a torn paper strip. */
   function barBlock(X, o) {
-    var b = { gap: o.gap || 0 };
+    var b = { gap: o.gap || 0, floor: o.floor || 0 };
     function prep(f, w) {
       var c = X.c, s = o.size * f, padX = o.padX * f, padY = o.padY * f, tx = o.caps ? o.text.toUpperCase() : o.text, lines, i, mx = 0, lh = s * 1.2;
       c.font = font(o.weight || 600, s, false, o.fam);
@@ -505,7 +513,7 @@
 
   /* A white card with a small label and lines of text. rows: {chip}, or {text, size, weight, fam, color, it, gap} */
   function cardBlock(X, o) {
-    var b = { gap: o.gap || 0 }, cl = X.t.colors;
+    var b = { gap: o.gap || 0, floor: o.floor || 0 }, cl = X.t.colors;
     function prep(f, w) {
       var c = X.c, pad = 30 * f, iw = w - 2 * pad, rows = [], i, r, h = pad, lines, s, cs, cw;
       for (i = 0; i < o.rows.length; i++) {
@@ -587,22 +595,48 @@
     return b;
   }
 
-  /* Lay blocks out top to bottom inside a box. Grows the type when there is room, shrinks it when there is not. */
+  /* Lay blocks out top to bottom inside a box. Grows the type when there is room, shrinks it when there is not.
+     A block with a floor (for example the bank details) shrinks less than the rest, so the key facts stay readable.
+     When even that is not enough, soft blocks (photos) give way first, then the floors ease off one step at a time. */
   function flow(X, blocks, box, al) {
-    var i, f = 1, tot, sumG, free, gm = 1, used, y, cand = [1.25, 1.15, 1.07], found = false;
+    var i, f = 1, tot, sumG, free, gm = 1, used, y, cand = [1.25, 1.15, 1.07], found = false, level = 0, hasFloor = false;
+    for (i = 0; i < blocks.length; i++) { if (blocks[i].floor) { hasFloor = true; } }
+    function floorOf(b) {
+      if (!b.floor) { return 0; }
+      if (level === 0) { return b.floor; }
+      if (level === 1) { return b.soft ? b.floor * 0.6 : b.floor; }
+      if (level === 2) { return b.soft ? b.floor * 0.4 : b.floor * 0.85; }
+      return b.soft ? b.floor * 0.3 : b.floor * 0.85;      /* last step: key facts never go below about 20px */
+    }
     function total(ff) {
-      var h = 0, g = 0, k;
-      for (k = 0; k < blocks.length; k++) { blocks[k].H = blocks[k].measure(ff, box.w); h += blocks[k].H; if (k) { g += blocks[k].gap * ff; } }
+      var h = 0, g = 0, k, fk;
+      for (k = 0; k < blocks.length; k++) {
+        fk = Math.max(ff, floorOf(blocks[k]));
+        blocks[k].F = fk;
+        blocks[k].H = blocks[k].measure(fk, box.w);
+        h += blocks[k].H;
+        if (k) { g += blocks[k].gap * ff; }
+      }
       return h + g;
+    }
+    function solve(lo) {
+      var hi = 1, m, j, goal = box.h * 0.985;
+      if (total(1) <= box.h) { return 1; }
+      if (total(lo) > goal) { return lo; }
+      for (j = 0; j < 18; j++) { m = (lo + hi) / 2; if (total(m) <= goal) { lo = m; } else { hi = m; } }
+      return lo;
     }
     if (!blocks.length) { return; }
     for (i = 0; i < cand.length; i++) { if (total(cand[i]) <= box.h * 0.94) { f = cand[i]; found = true; break; } }
     if (!found) {
-      f = 1;
-      for (i = 0; i < 6 && total(f) > box.h && f > 0.42; i++) { f = Math.max(0.42, f * box.h / total(f) * 0.985); }
+      /* 0.4 is the smallest text we call readable. Ease the protected blocks first rather than shrink the rest below it. */
+      f = solve(0.4);
+      while (hasFloor && level < 3 && total(f) > box.h + 1) { level++; f = solve(0.4); }
+      if (total(f) > box.h + 1) { f = solve(0.28); }
     }
     tot = total(f);
     if (tot > box.h + 1) { X.res.notes.push('There is too much text for this shape. Shorten some lines.'); }
+    else if (f < 0.4) { X.res.notes.push('There is a lot of text for this shape, so it is small. Try a taller shape or shorten some lines.'); }
     sumG = 0;
     for (i = 1; i < blocks.length; i++) { sumG += blocks[i].gap * f; }
     free = box.h - tot;
@@ -611,7 +645,7 @@
     y = box.y + Math.max(0, (box.h - used) / 2);
     for (i = 0; i < blocks.length; i++) {
       if (i) { y += blocks[i].gap * f * gm; }
-      blocks[i].draw(box.x, y, box.w, f, al);
+      blocks[i].draw(box.x, y, box.w, blocks[i].F, al);
       y += blocks[i].H;
     }
   }
@@ -783,6 +817,79 @@
     c.restore();
   }
 
+  /* ---------- Photos of people: round portraits with a name and a small label ---------- */
+  var PEOPLE_BASE = [0, 270, 250, 220, 190];
+  function coverSquare(c, cv, focus, cx, cy, r) {
+    var w0 = cv.width, h0 = cv.height, side = Math.min(w0, h0), sx = 0, sy = 0, fc = focus === undefined ? 0.5 : focus;
+    if (h0 > w0) { sy = (h0 - side) * fc; } else { sx = (w0 - side) * fc; }
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(cv, sx, sy, side, side, cx - r, cy - r, 2 * r, 2 * r);
+  }
+  function peopleBlock(X, u) {
+    var P = X.people, N = P.length, b = { gap: 28 * u, floor: 0.7, soft: true }, i;
+    for (i = 0; i < N; i++) {
+      if (!P[i].cv) { X.res.notes.push('Add a photo for person ' + (i + 1) + '.'); }
+      if (!trim(P[i].name)) { X.res.notes.push('Add a name for person ' + (i + 1) + '.'); }
+    }
+    function prep(f, w) {
+      var c = X.c, gx = 24 * u * f, slot = (w - (N - 1) * gx) / N, D = Math.min(PEOPLE_BASE[N] * u * f, slot - 12 * u * f), ns = (N > 2 ? 32 : 38) * u * f,
+        ls = 20 * u * f, size = ns, names = [], k, r, hasLab = false, maxL = 0, padY = 7 * u * f, pillH, capGap = 16 * u * f, h;
+      for (k = 0; k < N; k++) {
+        r = fitLines(c, trim(P[k].name), 700, slot, ns, ns * 0.6, 2);
+        if (r.size < size) { size = r.size; }
+        if (trim(P[k].label)) { hasLab = true; }
+      }
+      c.font = font(700, size);
+      for (k = 0; k < N; k++) { names.push(trim(P[k].name) ? wrap(c, trim(P[k].name), slot) : []); if (names[k].length > maxL) { maxL = names[k].length; } }
+      pillH = hasLab ? ls * 1.2 + 2 * padY : 0;
+      h = D + capGap + maxL * size * 1.2 + (hasLab ? 10 * u * f + pillH : 0);
+      return { gx: gx, slot: slot, D: D, size: size, names: names, ls: ls, hasLab: hasLab, pillH: pillH, padY: padY, capGap: capGap, nameH: maxL * size * 1.2, ring: 6 * u * f, h: h };
+    }
+    b.measure = function (f, w) { return prep(f, w).h; };
+    b.draw = function (x, y, w, f) {
+      var c = X.c, p = prep(f, w), k, j, cx, cy = y + p.D / 2, r = p.D / 2 - p.ring, txtW, pw, ty, lab;
+      for (k = 0; k < N; k++) {
+        cx = x + k * (p.slot + p.gx) + p.slot / 2;
+        c.save();
+        c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 16 * u * f; c.shadowOffsetY = 6 * u * f;
+        c.beginPath(); c.arc(cx, cy, p.D / 2, 0, Math.PI * 2); c.fillStyle = '#FFFFFF'; c.fill();
+        c.restore();
+        c.save();
+        c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.clip();
+        if (P[k].cv) {
+          coverSquare(c, P[k].cv, P[k].focus, cx, cy, r);
+        } else {
+          c.fillStyle = '#DDE3F0'; c.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+          c.fillStyle = '#9AA6C2';
+          c.beginPath(); c.arc(cx, cy - r * 0.2, r * 0.32, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.ellipse(cx, cy + r * 0.78, r * 0.62, r * 0.5, 0, 0, Math.PI * 2); c.fill();
+        }
+        c.restore();
+        for (j = 0; j < p.names[k].length; j++) {
+          txt(c, p.names[k][j], cx, y + p.D + p.capGap + p.size * 1.2 * (j + 0.5), '#FFFFFF', font(700, p.size), 'center', p.slot);
+        }
+        lab = trim(P[k].label).toUpperCase();
+        if (lab) {
+          c.font = font(700, p.ls); setLS(c, 2.5 * u * f);
+          txtW = c.measureText(lab).width;
+          pw = Math.min(p.slot, txtW + 28 * u * f);
+          ty = y + p.D + p.capGap + p.nameH + 10 * u * f;
+          rr(c, cx - pw / 2, ty, pw, p.pillH, p.pillH / 2, X.t.colors.accent);
+          c.fillStyle = '#FFFFFF'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText(lab, cx, ty + p.pillH / 2 + p.ls * 0.04, pw - 16 * u * f);
+          setLS(c, 0);
+        }
+      }
+    };
+    return b;
+  }
+  /* Put the people block into a body list at idx and keep a clear gap after it */
+  function placePeople(X, body, idx, u) {
+    body.splice(idx, 0, peopleBlock(X, u));
+    if (body[idx + 1]) { body[idx + 1].gap = Math.max(body[idx + 1].gap || 0, 26 * u); }
+    return body;
+  }
+
   /* ---------- What each program type puts on the flyer ---------- */
   function placeholder(X, text) { X.res.notes.push(text); }
 
@@ -809,8 +916,11 @@
       head = compact([leadBlock(X, d, u), titleBlock(X, { text: d.title || 'Sermon title', base: 190 * u, shadow: A, gap: 22 * u })]);
       if (!d.title) { placeholder(X, 'Add the sermon title.'); }
       body.push(dividerBlock(X, 34 * u));
-      body = body.concat(personBlocks(X, d, u, 'Speaker', d.speaker, 'Speaker name'));
-      if (!d.speaker) { placeholder(X, 'Add the speaker.'); }
+      if (X.people.length) { placePeople(X, body, body.length, u); }
+      else {
+        body = body.concat(personBlocks(X, d, u, 'Speaker', d.speaker, 'Speaker name'));
+        if (!d.speaker) { placeholder(X, 'Add the speaker.'); }
+      }
       body.push(barBlock(X, { text: d.scripture || 'Book 1:1', size: 34 * u, weight: 500, fill: A, color: d.scripture ? '#FFFFFF' : '#FFFFFF', padX: 36 * u, padY: 12 * u, gap: 26 * u }));
       if (!d.scripture) { placeholder(X, 'Add the scripture.'); }
       return { head: head, body: body, motif: 'panel' };
@@ -820,7 +930,8 @@
       head = compact([leadBlock(X, d, u), titleBlock(X, { text: d.title || 'Casual Sunday', base: 170 * u, patch: true, accent: A, gap: 24 * u })]);
       if (d.dress) { body.push(barBlock(X, { text: d.dress, size: 40 * u, weight: 700, color: INK, paper: true, padX: 40 * u, padY: 16 * u, caps: true, gap: 0 })); }
       if (d.theme || d.scripture) { body.push(themeCard(X, d, u, body.length ? 34 * u : 0)); }
-      if (d.speaker) { body = body.concat(personBlocks(X, d, u, 'Speaker', d.speaker, '')); }
+      if (X.people.length) { placePeople(X, body, 0, u); }
+      else if (d.speaker) { body = body.concat(personBlocks(X, d, u, 'Speaker', d.speaker, '')); }
       return { head: head, body: body, motif: 'denim' };
     },
     fund: function (X, d, u) {
@@ -828,13 +939,14 @@
       head = compact([leadBlock(X, d, u), titleBlock(X, { text: d.title || 'Fund Raising', base: 200 * u, accent: '#FFC23D', lastAccent: true, stack: true, gap: 20 * u })]);
       if (d.purpose) { body.push(barBlock(X, { text: d.purpose, size: 38 * u, weight: 700, caps: true, fill: A, color: '#FFFFFF', padX: 40 * u, padY: 14 * u, ls: 2 * u, gap: 0 })); }
       if (d.theme || d.scripture) { body.push(themeCard(X, d, u, body.length ? 30 * u : 0)); }
-      if (d.target) { body.push(barBlock(X, { text: 'Target: ' + d.target, size: 44 * u, weight: 700, caps: true, fill: '#FFC23D', color: INK, padX: 40 * u, padY: 12 * u, gap: 28 * u })); }
+      if (d.target) { body.push(barBlock(X, { text: 'Target: ' + d.target, size: 44 * u, weight: 700, caps: true, fill: '#FFC23D', color: INK, padX: 40 * u, padY: 12 * u, gap: 28 * u, floor: 0.8 })); }
       if (d.give) {
         rows = [{ chip: 'GIVE VIA' }];
         lines = d.give.split(/\r?\n/);
         for (i = 0; i < lines.length; i++) { if (trim(lines[i])) { rows.push({ text: trim(lines[i]), size: 30 * u, weight: 600, color: INK, gap: 10 }); } }
-        body.push(cardBlock(X, { rows: rows, gap: 28 * u }));
+        body.push(cardBlock(X, { rows: rows, gap: 28 * u, floor: 0.8 }));
       }
+      if (X.people.length) { placePeople(X, body, 0, u); }
       return { head: head, body: body, motif: 'build' };
     }
   };
@@ -844,12 +956,13 @@
     head = compact([leadBlock(X, d, u),
       titleBlock(X, { text: d.title || 'Christmas Service', base: 165 * u, accent: G, lastAccent: true, stack: true, shadow: 'rgba(0,0,0,0.35)', gap: 20 * u }),
       d.tagline ? textBlock(X, { text: d.tagline, size: 56 * u, weight: 700, fam: F_SERIF, color: G, gap: 22 * u, lh: 1.15 }) : null]);
-    if (d.speaker) { body = body.concat(personBlocks(X, d, u, 'Host', d.speaker, '')); }
+    if (X.people.length) { placePeople(X, body, 0, u); }
+    else if (d.speaker) { body = body.concat(personBlocks(X, d, u, 'Host', d.speaker, '')); }
     if (d.schedule) {
       rows = [{ chip: 'SERVICES' }];
       lines = d.schedule.split(/\r?\n/);
       for (i = 0; i < lines.length; i++) { if (trim(lines[i])) { rows.push({ text: trim(lines[i]), size: 32 * u, weight: 600, color: INK, gap: 10 }); } }
-      body.push(cardBlock(X, { rows: rows, gap: 30 * u }));
+      body.push(cardBlock(X, { rows: rows, gap: 30 * u, floor: 0.8 }));
     }
     return { head: head, body: body, motif: 'xmas', topPad: 30 * u, rightPad: 70 * u };
   };
@@ -863,10 +976,11 @@
       rows = [{ chip: 'MINISTERING' }];
       lines = d.artists.split(/\r?\n/);
       for (i = 0; i < lines.length; i++) { if (trim(lines[i])) { rows.push({ text: trim(lines[i]), size: 42 * u, weight: 600, color: '#FFFFFF', gap: 6 }); } }
-      body.push(cardBlock(X, { rows: rows, glass: true, gap: body.length ? 28 * u : 0 }));
+      body.push(cardBlock(X, { rows: rows, glass: true, gap: body.length ? 28 * u : 0, floor: 0.8 }));
     }
-    if (d.entry) { body.push(barBlock(X, { text: d.entry, size: 40 * u, weight: 700, caps: true, fill: '#FFC23D', color: INK, padX: 40 * u, padY: 12 * u, gap: 26 * u })); }
+    if (d.entry) { body.push(barBlock(X, { text: d.entry, size: 40 * u, weight: 700, caps: true, fill: '#FFC23D', color: INK, padX: 40 * u, padY: 12 * u, gap: 26 * u, floor: 0.8 })); }
     if (d.contact) { body.push(textBlock(X, { text: d.contact, size: 30 * u, weight: 500, color: PALE, gap: 22 * u })); }
+    if (X.people.length) { placePeople(X, body, 0, u); }
     return { head: head, body: body, motif: 'stage' };
   };
 
@@ -924,7 +1038,7 @@
   ];
   var TYPES = [
     {
-      id: 'sunday', name: 'Normal Sunday', pill: 'SUNDAY SERVICE', layouts: ['classic', 'bold'], tpl: 'blue-dawn', slug: '',
+      id: 'sunday', name: 'Normal Sunday', pill: 'SUNDAY SERVICE', layouts: ['classic', 'bold'], tpl: 'blue-dawn', slug: '', person: { field: 'speaker', label: 'Speaker' },
       hint: 'The weekly service flyer with the sermon, speaker and scripture.',
       fields: [
         fld('date', 'Service date', { kind: 'date' }),
@@ -940,7 +1054,7 @@
       }
     },
     {
-      id: 'casual', name: 'Casual Sunday', pill: 'CASUAL SUNDAY', layouts: ['bold'], tpl: 'denim', slug: 'Casual-Sunday',
+      id: 'casual', name: 'Casual Sunday', pill: 'CASUAL SUNDAY', layouts: ['bold'], tpl: 'denim', slug: 'Casual-Sunday', person: { field: 'speaker', label: 'Speaker' },
       hint: 'A dress-down service. Add the dress code, and a speaker or theme if you like.',
       fields: [
         fld('date', 'Service date', { kind: 'date' }),
@@ -978,7 +1092,7 @@
     }
     ,
     {
-      id: 'xmas', name: 'Christmas', pill: 'CHRISTMAS SERVICE', layouts: ['bold'], tpl: 'evergreen', slug: 'Christmas', dateDef: 'xmas',
+      id: 'xmas', name: 'Christmas', pill: 'CHRISTMAS SERVICE', layouts: ['bold'], tpl: 'evergreen', slug: 'Christmas', dateDef: 'xmas', person: { field: 'speaker', label: 'Host' },
       hint: 'A Christmas service with seasonal decoration. The date starts on 25 December.',
       fields: [
         fld('date', 'Date', { kind: 'date' }),
@@ -996,7 +1110,7 @@
     },
     {
       id: 'music', name: 'Music program', pill: 'MUSIC PROGRAM', layouts: ['bold'], tpl: 'concert', slug: 'Music',
-      hint: 'A concert, worship night or song service. Add who is ministering. Photos come later.',
+      hint: 'A concert, worship night or song service. Add who is ministering, and photos of the artists if you like.',
       fields: [
         fld('date', 'Date', { kind: 'date' }),
         fld('lead', 'Small line above the title', { opt: true, def: 'Come and worship with us' }),
@@ -1029,7 +1143,7 @@
     cv.height = Math.round(sh.H * sc);
     c.setTransform(sc, 0, 0, sc, 0, 0);
     setLS(c, 0);
-    X = { c: c, t: spec.t, d: spec.d, ch: spec.ch, lg: spec.lg, res: res, type: spec.type || TYPES[0], geo: sh };
+    X = { c: c, t: spec.t, d: spec.d, ch: spec.ch, lg: spec.lg, res: res, type: spec.type || TYPES[0], geo: sh, people: spec.layout === 'bold' ? (spec.people || []) : [] };
     if (spec.layout === 'bold') { bold(X); } else { X.geo = CLASSIC[spec.shape] || CLASSIC.p; classic(X); }
     return res;
   }

@@ -1,6 +1,6 @@
 var PREFIX = 'herald-flyers-';
 var LEGACY = 'asikafo-flyer-';
-var CACHE = PREFIX + 'v1.4.0';
+var CACHE = PREFIX + 'v1.5.0';
 var ASSETS = ['./', 'index.html', 'style.css', 'flyer.js', 'app.js', 'manifest.json',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   'assets/logo-mark.svg', 'assets/church-logo.png',

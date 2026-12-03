@@ -82,3 +82,6 @@ textarea{min-height:110px;resize:vertical;line-height:1.4}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);border:0}
 .stage.mk{margin-top:10px}
 #mo-shape{margin-top:2px}
+.person{margin-top:16px;padding-top:4px;border-top:1px solid var(--line)}
+.person h3{margin:12px 0 8px;font-size:15px;font-weight:700}
+.ph-box img{width:84px;height:84px;max-width:none;max-height:none;object-fit:cover;border-radius:50%}

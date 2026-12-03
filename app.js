@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var PFX = 'herald-flyers-';
   var KEY_T = PFX + 'templates-v1';
   var KEY_P = PFX + 'prefs-v1';
@@ -114,9 +114,10 @@
   var S = { templates: [], churches: [], tid: BUILTIN.id, cid: '', o: 'p', type: 'sunday', layout: 'classic' };
   var notes = [], infos = [];
   var logoCache = {};
+  var PH = { count: 0, people: [] };    /* photos of people: kept in memory only, never saved */
   var NOLOGO = { img: null, ok: false, src: '' };
   var el = {
-    fields: $('fields'), type: $('f-type'), typeHint: $('f-type-hint'), layout: $('f-layout'), rowLayout: $('row-layout'), shape: $('f-shape'), moShape: $('mo-shape'),
+    fields: $('fields'), count: $('f-count'), people: $('people'), phNote: $('ph-note'), type: $('f-type'), typeHint: $('f-type-hint'), layout: $('f-layout'), rowLayout: $('row-layout'), shape: $('f-shape'), moShape: $('mo-shape'),
     notes: $('notes'), msg: $('msg'), btn: $('btn-download'), tpl: $('f-template'), church: $('f-church'),
     vFlyer: $('view-flyer'), vTpl: $('view-templates'), vMk: $('view-maker'), vChs: $('view-churches'), vCh: $('view-church'),
     tabs: $('tabs'), tabF: $('tab-flyer'), tabT: $('tab-templates'), tabC: $('tab-churches'),
@@ -176,7 +177,10 @@
 
   function val(id) { var k = SHARED[id] ? '_' : S.type; return (VT[k] && VT[k][id] !== undefined) ? VT[k][id] : ''; }
   function setVal(id, v) { var k = SHARED[id] ? '_' : S.type; if (!VT[k]) { VT[k] = {}; } VT[k][id] = v; }
-  function layoutOk() { var ty = curType(); if (ty.layouts.indexOf(S.layout) < 0) { S.layout = ty.layouts[0]; } }
+  /* The layout this program type really uses. S.layout stays the person's own choice, so it comes back
+     when they return to a type that offers it. */
+  function lay() { var ty = curType(); return ty.layouts.indexOf(S.layout) < 0 ? ty.layouts[0] : S.layout; }
+  function photosOn() { return PH.count > 0 && lay() === 'bold'; }
 
   /* Fill in each field's starting text the first time a program type is used */
   function applyDefaults() {
@@ -189,10 +193,10 @@
 
   function buildFields() {
     var ty = curType(), ch = curChurch(), h = '', i, f, id, lab, ph, nodes;
-    layoutOk();
     for (i = 0; i < ty.fields.length; i++) {
       f = ty.fields[i];
-      if (f.only && f.only !== S.layout) { continue; }
+      if (f.only && f.only !== lay()) { continue; }
+      if (ty.person && f.id === ty.person.field && photosOn()) { continue; }   /* the photo names replace it */
       id = 'fv-' + f.id;
       lab = '<label for="' + id + '">' + esc(f.label) + (f.opt ? ' <small>(optional)</small>' : '') + '</label>';
       ph = f.ph || '';
@@ -239,12 +243,13 @@
 
   function makeSpec(shape, scale, d, t) {
     var ch = curChurch();
-    return { type: curType(), layout: S.layout, shape: shape, t: t, d: d, ch: ch, lg: logoOf(ch), scale: scale };
+    return { type: curType(), layout: lay(), shape: shape, t: t, d: d, ch: ch, lg: logoOf(ch), scale: scale, people: PH.count ? PH.people.slice(0, PH.count) : [] };
   }
 
   function render() {
     var d = readFields(), ch = curChurch(), res, n;
     if (!ch) { return d; }
+    notePhotos();
     res = HF.draw(canvas, makeSpec(S.o, 1, d, getT(S.tid)));
     n = res.notes.slice(0);
     if (!d.date) { n.push('Pick the date.'); }
@@ -266,7 +271,7 @@
       op.textContent = LAYOUT_NAMES[ty.layouts[i]];
       el.layout.appendChild(op);
     }
-    el.layout.value = S.layout;
+    el.layout.value = lay();
     el.rowLayout.hidden = ty.layouts.length < 2;
   }
 
@@ -312,7 +317,6 @@
     var ty;
     S.type = HF.typeById(id).id;
     ty = curType();
-    layoutOk();
     applyDefaults();
     if (!dateTouched) { setVal('date', defaultDate(ty)); }
     if (isBuiltin(S.tid) && ty.tpl) { S.tid = ty.tpl; }
@@ -356,10 +360,114 @@
     var d = readFields(), lg = logoOf(curChurch()), ty = curType(), name;
     if (!d.date) { say('Pick the date first.'); return; }
     if (lg.ok === null) { say('The logo is still loading. Try again in a moment.'); return; }
+    if (photosOn()) {
+      for (var pi = 0; pi < PH.count; pi++) {
+        if (!PH.people[pi].cv) { say('Add the photo for person ' + (pi + 1) + ', or choose fewer people.'); return; }
+        if (!trim(PH.people[pi].name)) { say('Add the name for person ' + (pi + 1) + '.'); return; }
+      }
+    }
     render();
     say('Making your flyer\u2026');
     name = 'Herald-Flyer-' + (ty.slug ? ty.slug + '-' : '') + ymd(d.date) + SUFFIX[S.o] + '.jpg';
     exportFlyer(d, name, HF.SHAPES[S.o].ex, false);
+  }
+
+  /* ---------- Photos of people (kept in memory, never saved) ---------- */
+  function notePhotos() {
+    var s = (PH.count > 0 && lay() !== 'bold') ? 'Photos show in the Bold layout. Choose Bold under Look to use them.' : '';
+    el.phNote.textContent = s;
+    el.phNote.hidden = !s;
+  }
+
+  function newPerson(i) {
+    var ty = curType(), p = { name: '', label: '', cv: null, thumb: '', focus: 0.5 };
+    if (i === 0 && ty.person) { p.name = trim(val(ty.person.field)); p.label = ty.person.label; }
+    return p;
+  }
+
+  function thumbOf(cv, focus) {
+    var t = document.createElement('canvas'), side = Math.min(cv.width, cv.height), sx = 0, sy = 0;
+    t.width = 96; t.height = 96;
+    if (cv.height > cv.width) { sy = (cv.height - side) * focus; } else { sx = (cv.width - side) * focus; }
+    t.getContext('2d').drawImage(cv, sx, sy, side, side, 0, 0, 96, 96);
+    return t.toDataURL('image/jpeg', 0.8);
+  }
+
+  function moveLabel(p) { return p.cv && p.cv.height > p.cv.width ? 'Move photo up or down' : 'Move photo left or right'; }
+
+  function renderPeople() {
+    var h = '', i, p;
+    for (i = 0; i < PH.count; i++) {
+      p = PH.people[i];
+      h += '<div class="person" data-i="' + i + '"><h3>Person ' + (i + 1) + '</h3>' +
+        '<div class="logo-row"><div class="logo-box ph-box">' + (p.thumb ? '<img alt="" src="' + p.thumb + '">' : '<span>No photo</span>') + '</div>' +
+        '<button class="btn" type="button" data-p="clear"' + (p.cv ? '' : ' hidden') + '>Remove photo</button></div>' +
+        '<label for="pp-file-' + i + '">Photo</label><input id="pp-file-' + i + '" data-p="file" type="file" accept="image/*">' +
+        '<div class="pp-move"' + (p.cv && p.cv.width !== p.cv.height ? '' : ' hidden') + '><label for="pp-focus-' + i + '">' + moveLabel(p) + '</label>' +
+        '<input id="pp-focus-' + i + '" data-p="focus" type="range" min="0" max="100" step="5" value="' + Math.round(p.focus * 100) + '"></div>' +
+        '<label for="pp-name-' + i + '">Name</label><input id="pp-name-' + i + '" data-p="name" type="text" autocomplete="off" autocapitalize="words" placeholder="e.g. Elder Kwame Mensah" value="' + esc(p.name) + '">' +
+        '<label for="pp-label-' + i + '">Label <small>(optional)</small></label><input id="pp-label-' + i + '" data-p="label" type="text" list="pp-labels" autocomplete="off" autocapitalize="words" placeholder="e.g. Speaker" value="' + esc(p.label) + '">' +
+        '</div>';
+    }
+    el.people.innerHTML = h;
+  }
+
+  function setCount(n) {
+    var i;
+    PH.count = n;
+    for (i = PH.people.length; i < n; i++) { PH.people.push(newPerson(i)); }
+    renderPeople();
+    buildFields();
+    render();
+  }
+
+  /* Shrink the chosen photo to a working copy. Only this copy is used; the original is never kept. */
+  function onPhoto(i, input) {
+    var f = input.files && input.files[0], U = window.URL || window.webkitURL, url, im;
+    if (!f) { return; }
+    if (!/^image\//.test(f.type)) { say('Choose a photo, such as a JPG or PNG.'); return; }
+    url = U.createObjectURL(f);
+    im = new Image();
+    im.onload = function () {
+      var s = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas'), p = PH.people[i];
+      cv.width = Math.max(1, Math.round(im.naturalWidth * s));
+      cv.height = Math.max(1, Math.round(im.naturalHeight * s));
+      cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+      U.revokeObjectURL(url);
+      if (!p) { return; }
+      p.cv = cv;
+      p.focus = cv.height > cv.width ? 0.2 : 0.5;      /* faces sit in the upper part of a tall photo */
+      p.thumb = thumbOf(cv, p.focus);
+      say('');
+      renderPeople();
+      render();
+    };
+    im.onerror = function () { U.revokeObjectURL(url); say('That photo could not be opened. Try a JPG or PNG.'); };
+    im.src = url;
+  }
+
+  function onPeople(e) {
+    var box = up(e.target, 'data-i', el.people), k = e.target.getAttribute ? e.target.getAttribute('data-p') : null, i, p, im;
+    if (!box || !k) { return; }
+    i = +box.getAttribute('data-i');
+    p = PH.people[i];
+    if (!p) { return; }
+    if (e.type === 'click') {
+      if (k === 'clear') { p.cv = null; p.thumb = ''; renderPeople(); render(); }
+      return;
+    }
+    if (e.type === 'change') {
+      if (k === 'file') { onPhoto(i, e.target); }
+      return;
+    }
+    if (k === 'name') { p.name = e.target.value; }
+    else if (k === 'label') { p.label = e.target.value; }
+    else if (k === 'focus' && p.cv) {
+      p.focus = (+e.target.value) / 100;
+      im = box.querySelector('.ph-box img');
+      if (im) { im.src = thumbOf(p.cv, p.focus); }
+    }
+    schedule();
   }
 
   /* ---------- Views ---------- */
@@ -661,13 +769,20 @@
     o[parts[parts.length - 1]] = v;
   }
 
+  /* True when another template (built in or your own) already has this name */
+  function nameTaken(nm, exceptId) {
+    var a = allT(), i, n = trim(nm).toLowerCase();
+    for (i = 0; i < a.length; i++) { if (a[i].name.toLowerCase() === n && a[i].id !== exceptId) { return true; } }
+    return false;
+  }
+
   function adviceFor(step, t, warns) {
     var a = [], rm = ratio('#FFFFFF', t.colors.main), ra = ratio('#FFFFFF', t.colors.accent), i, nm, dupe = false, lg = logoOf(curChurch());
     if (step === 0) {
       nm = trim(t.name).toLowerCase();
-      for (i = 0; i < S.templates.length; i++) { if (S.templates[i].name.toLowerCase() === nm && S.templates[i].id !== M.editing) { dupe = true; } }
+      dupe = nameTaken(nm, M.editing);
       if (!nm) { a.push('Give the template a name, for example the month and year.'); }
-      else if (dupe) { a.push('You already have a template with this name. Use a different name so you can tell them apart.'); }
+      else if (dupe) { a.push('A template with this name already exists. Use a different name so you can tell them apart.'); }
       else { a.push('Good name. A month and year makes it easy to find later.'); }
       a.push('A mood only sets the colours. You can change them in the next step.');
     } else if (step === 1) {
@@ -682,7 +797,7 @@
         (lg.ok ? 'The faded logo is kept very light so the text stays clear.' : 'Add a logo for this church in Churches to see the faded logo. Until then rings are shown.'));
       a.push('Photo backgrounds are not available yet.');
     } else if (step === 3) {
-      if (S.layout === 'bold') { a.push('The curve only shows in the Classic layout of Normal Sunday. Choose that layout to see it.'); }
+      if (lay() === 'bold') { a.push('The curve only shows in the Classic layout of Normal Sunday. Choose that layout to see it.'); }
       if (t.curve.depth > 80) { a.push('Watch out: a very deep curve takes space from the title. Test a long title in the last step.'); }
       if (t.curve.depth < 15) { a.push('A very shallow curve looks almost flat.'); }
       a.push(t.curve.shape === 'wave' ? 'Waves feel lively but need more room at the sides.' : t.curve.shape === 'slant' ? 'A slant is bold and modern.' : 'An arc is calm and classic.');
@@ -698,7 +813,7 @@
 
   function refreshMk() {
     var warns, adv, h = '', i, ch = curChurch(), res;
-    res = HF.draw(mkCanvas, { type: curType(), layout: S.layout, shape: M.o, t: M.t, d: sampleData(), ch: ch, lg: logoOf(ch), scale: 1 });
+    res = HF.draw(mkCanvas, { type: curType(), layout: lay(), shape: M.o, t: M.t, d: sampleData(), ch: ch, lg: logoOf(ch), scale: 1 });
     warns = res.notes.slice(0);
     adv = adviceFor(M.step, M.t, warns);
     for (i = 0; i < adv.length; i++) { h += '<li>' + esc(adv[i]) + '</li>'; }
@@ -744,13 +859,14 @@
   }
 
   function saveMk() {
-    var t = M.t, i, nm = trim(t.name), isNew = !M.editing;
+    var t = M.t, i, nm = trim(t.name), isNew = !M.editing, prev = S.templates.slice(0);
     if (!nm) { M.step = 0; body(); refreshMk(); el.mkMsg.textContent = 'Give the template a name first.'; return; }
+    if (nameTaken(nm, M.editing)) { M.step = 0; body(); refreshMk(); el.mkMsg.textContent = 'That name is already used. Choose a different name.'; return; }
     t.name = nm;
     if (isNew) { t.id = 'tpl-' + new Date().getTime(); S.templates.push(t); }
     else { for (i = 0; i < S.templates.length; i++) { if (S.templates[i].id === M.editing) { t.id = M.editing; S.templates[i] = t; } } }
     if (!save(KEY_T, { v: 1, list: S.templates })) {
-      if (isNew) { S.templates.pop(); }
+      S.templates = prev;
       el.mkMsg.textContent = 'Could not save. Storage may be full or blocked.';
       return;
     }
@@ -815,8 +931,7 @@
     S.cid = S.churches.length ? getC(p.cid).id : '';
     S.o = HF.SHAPES[p.o] ? p.o : 'p';
     S.type = HF.typeById(p.type).id;
-    S.layout = p.layout || 'classic';
-    layoutOk();
+    S.layout = LAYOUT_NAMES[p.layout] ? p.layout : 'classic';
   }
 
   function init() {
@@ -826,6 +941,10 @@
     applyDefaults();
 
     el.fields.addEventListener('input', onField);
+    el.count.addEventListener('change', function () { setCount(+el.count.value); });
+    el.people.addEventListener('input', onPeople);
+    el.people.addEventListener('change', onPeople);
+    el.people.addEventListener('click', onPeople);
     el.btn.addEventListener('click', download);
     el.type.addEventListener('change', function () { setType(el.type.value); });
     el.layout.addEventListener('change', function () { S.layout = el.layout.value; buildFields(); savePrefs(); render(); });
